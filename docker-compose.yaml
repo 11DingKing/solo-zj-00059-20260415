@@ -1,0 +1,36 @@
+version: "2"
+services:
+  flask_app:
+    build: .
+    container_name: flask-restful-example
+    restart: always
+    ports:
+      - "3010:80"
+    volumes:
+      - ./logs:/projects/logs
+      - ./report:/projects/report
+    depends_on:
+      - flask_redis
+      - flask_mysql
+    environment:
+      - FLASK_ENV=PRODUCTION
+
+  flask_redis:
+    image: redis:alpine
+    container_name: flask_redis
+    restart: always
+
+  flask_mysql:
+    image: mysql:8
+    container_name: flask_mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: mad123
+      MYSQL_DATABASE: test
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+volumes:
+  mysql_data:
