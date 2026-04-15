@@ -10,10 +10,11 @@ zh_CN: &zh
   40007: "验证码过期"
   40008: "手机号错误"
   40009: "操作频繁,请稍后再试:"
+  40010: "无权限访问"
+  40011: "参数校验失败"
 
 en:
   <<: *zh
-  # 英文编码
   0: "success"
   -1: "fail"
   40001: "No resources found"
@@ -25,3 +26,5 @@ en:
   40007: "Verification code expired"
   40008: "Mobile number error"
   40009: "Frequent operation, please try again late"
+  40010: "Access denied"
+  40011: "Validation error"

@@ -4,63 +4,106 @@ import logging.config
 import platform
 import yaml
 import os
-from flask import Flask, Blueprint
+from flask import Flask, Blueprint, jsonify, request
+from marshmallow import ValidationError
 from app.celery import celery_app
 
 from app.utils.core import JSONEncoder, db, scheduler
+from app.utils.code import ResponseCode
+from app.utils.response import ResMsg
 from app.api.router import router
 
 
 def create_app(config_name, config_path=None):
     app = Flask(__name__)
-    # 读取配置文件
     if not config_path:
         pwd = os.getcwd()
         config_path = os.path.join(pwd, 'config/config.yaml')
     if not config_name:
         config_name = 'PRODUCTION'
 
-    # 读取配置文件
     conf = read_yaml(config_name, config_path)
     app.config.update(conf)
 
-    # 更新Celery配置信息
     celery_conf = "redis://{}:{}/{}".format(app.config['REDIS_HOST'], app.config['REDIS_PORT'], app.config['REDIS_DB'])
     celery_app.conf.update({"broker_url": celery_conf, "result_backend": celery_conf})
 
-    # 注册接口
     register_api(app=app, routers=router)
 
-    # 返回json格式转换
     app.json_encoder = JSONEncoder
 
-    # 注册数据库连接
     db.app = app
     db.init_app(app)
 
-    # 启动定时任务
     if app.config.get("SCHEDULER_OPEN"):
         scheduler_init(app)
 
-    # 日志文件目录
     if not os.path.exists(app.config['LOGGING_PATH']):
         os.mkdir(app.config['LOGGING_PATH'])
 
-    # 报表文件目录
     if not os.path.exists(app.config['REPORT_PATH']):
         os.mkdir(app.config['REPORT_PATH'])
 
-    # 日志设置
     with open(app.config['LOGGING_CONFIG_PATH'], 'r', encoding='utf-8') as f:
         dict_conf = yaml.safe_load(f.read())
     logging.config.dictConfig(dict_conf)
 
-    # 读取msg配置
     with open(app.config['RESPONSE_MESSAGE'], 'r', encoding='utf-8') as f:
         msg = yaml.safe_load(f.read())
         app.config.update(msg)
 
+    register_error_handlers(app)
+
     return app
+
+
+def register_error_handlers(app):
+    """
+    注册全局错误处理器
+    """
+    
+    @app.errorhandler(400)
+    def bad_request_error(error):
+        res = ResMsg()
+        res.update(code=ResponseCode.InvalidParameter, msg=str(error))
+        return jsonify(res.data), 400
+
+    @app.errorhandler(401)
+    def unauthorized_error(error):
+        res = ResMsg()
+        res.update(code=ResponseCode.PleaseSignIn)
+        return jsonify(res.data), 401
+
+    @app.errorhandler(403)
+    def forbidden_error(error):
+        res = ResMsg()
+        res.update(code=ResponseCode.AccessDenied)
+        return jsonify(res.data), 403
+
+    @app.errorhandler(404)
+    def not_found_error(error):
+        res = ResMsg()
+        res.update(code=ResponseCode.NoResourceFound)
+        return jsonify(res.data), 404
+
+    @app.errorhandler(405)
+    def method_not_allowed_error(error):
+        res = ResMsg()
+        res.update(code=ResponseCode.Fail, msg="Method not allowed")
+        return jsonify(res.data), 405
+
+    @app.errorhandler(ValidationError)
+    def handle_validation_error(error):
+        res = ResMsg()
+        res.update(code=ResponseCode.ValidationError, data=error.messages)
+        return jsonify(res.data), 400
+
+    @app.errorhandler(Exception)
+    def handle_exception(error):
+        app.logger.exception("Unhandled exception: %s", str(error))
+        res = ResMsg()
+        res.update(code=ResponseCode.Fail, msg=str(error))
+        return jsonify(res.data), 500
 
 
 def read_yaml(config_name, config_path):
@@ -87,7 +130,6 @@ def register_api(app, routers):
             try:
                 endpoint = router_api.__name__
                 view_func = router_api.as_view(endpoint)
-                # 如果没有服务名,默认 类名小写
                 if hasattr(router_api, "service_name"):
                     url = '/{}/'.format(router_api.service_name.lower())
                 else:
